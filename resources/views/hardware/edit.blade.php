@@ -19,8 +19,14 @@
 {{-- Page content --}}
 @section('inputFields')
     
-    @include ('partials.forms.edit.company-select', ['translated_name' => trans('general.company'), 'fieldname' => 'company_id'])
+    
+            @include ('partials.forms.edit.name-hardware', ['translated_name' => trans('admin/hardware/form.name')])
+        {{-- Name suggestions dropdown (name-only autocomplete) --}}
+        <div class="col-md-7 col-sm-12 col-md-offset-3" style="position:relative;">
+            <ul id="name_suggestions" class="list-group" style="display:none;"></ul>
+        </div>
 
+    @include ('partials.forms.edit.supplier-select', ['translated_name' => trans('general.supplier'), 'fieldname' => 'supplier_id'])
 
   <!-- Asset Tag -->
     <div class="form-group {{ ($errors->has('asset_tag') || $errors->has('asset_tags.1')) ? ' has-error' : '' }}">
@@ -44,6 +50,9 @@
                      value="{{ old('asset_tags.1', \App\Models\Asset::autoincrement_asset()) }}" required>
               {!! $errors->first('asset_tags.1', '<span class="alert-msg"><i class="fas fa-times"></i> :message</span>') !!}
               {!! $errors->first('asset_tag', '<span class="alert-msg"><i class="fas fa-times"></i> :message</span>') !!}
+              <p class="help-block">
+                Use the chosen archived tag that has a printed QR sticker. 
+            </p>
           </div>
           <div class="col-md-2 col-sm-12">
               <button class="add_field_button btn btn-default btn-sm" name="add_field_button">
@@ -54,7 +63,30 @@
               </button>
           </div>
       @endif
-  </div>
+    </div>
+
+    @php $u = auth()->user(); @endphp
+    @if (!$item->id && $u && method_exists($u, 'isSuperUser') && $u->isSuperUser())
+        {{-- New: quantity field for creating multiple assets --}}
+        <div class="form-group">
+            <label for="asset_quantity" class="col-md-3 control-label">
+                Quantity
+            </label>
+            <div class="col-md-7 col-sm-12">
+                <input class="form-control"
+                    type="number"
+                    name="asset_quantity"
+                    id="asset_quantity"
+                    min="1"
+                    value="{{ old('asset_quantity', 1) }}">
+                {!! $errors->first('asset_quantity', '<span class="alert-msg"><i class="fas fa-times"></i> :message</span>') !!}
+                <p class="help-block">
+                    How many assets to create starting from the asset tag above.
+                </p>
+            </div>
+        </div>
+    @endif
+
 
     @include ('partials.forms.edit.serial', ['fieldname'=> 'serials[1]', 'old_val_name' => 'serials.1', 'translated_serial' => trans('admin/hardware/form.serial')])
 
@@ -146,7 +178,7 @@
             </x-form-legend>
 
             <div id="optional_details" class="col-md-12" style="display:none">
-                @include ('partials.forms.edit.name', ['translated_name' => trans('admin/hardware/form.name')])
+                @include ('partials.forms.edit.company-select', ['translated_name' => trans('general.company'), 'fieldname' => 'company_id'])
                 @include ('partials.forms.edit.warranty')
                 @include ('partials.forms.edit.datepicker', ['translated_name' => trans('admin/hardware/form.expected_checkin'),'fieldname' => 'expected_checkin'])
                 @include ('partials.forms.edit.datepicker', ['translated_name' => trans('general.next_audit_date'),'fieldname' => 'next_audit_date', 'help_text' => trans('general.next_audit_date_help')])
@@ -183,8 +215,7 @@
                     @include ('partials.forms.edit.order_number')
                     @include ('partials.forms.edit.datepicker', ['translated_name' => trans('general.purchase_date'),'fieldname' => 'purchase_date'])
                     @include ('partials.forms.edit.datepicker', ['translated_name' => trans('admin/hardware/form.eol_date'),'fieldname' => 'asset_eol_date'])
-                    @include ('partials.forms.edit.supplier-select', ['translated_name' => trans('general.supplier'), 'fieldname' => 'supplier_id'])
-
+                    
                     @php
                         $currency_type = null;
                         if ($item->id && $item->location) {
@@ -433,9 +464,187 @@
         }
 
     });
-
-
-
-
 </script>
+<style>
+  /* Ensure dropdown is visible above other form controls */
+  #name_suggestions{
+      position: absolute;
+      top: 0;              /* since we placed it in a positioned wrapper right under the input */
+      left: 0;
+      right: 0;
+      margin-top: 4px;
+      z-index: 9999;
+      display: none;
+      max-height: 260px;
+      overflow-y: auto;
+
+      background: #fff !important;
+      border: 1px solid #ddd !important;
+      border-radius: 4px;
+  }
+
+  /* Force readable text even if theme overrides list-group colors */
+  #name_suggestions .list-group-item{
+      background: #fff !important;
+      color: #111 !important;
+  }
+
+  #name_suggestions .list-group-item:hover,
+  #name_suggestions .list-group-item:focus{
+      background: #f5f5f5 !important;
+      color: #111 !important;
+  }
+</style>
+
+
+<script>
+function setSelect2Value(selectId, value, text) {
+    var el = document.getElementById(selectId);
+    if (!el) return;
+
+    // If empty/missing -> clear
+    if (value === null || value === undefined || value === "") {
+        $(el).val(null).trigger('change');
+        return;
+    }
+
+    // If option doesn't exist (common with AJAX select2), inject it
+    var hasOption = Array.from(el.options).some(function (o) {
+        return String(o.value) === String(value);
+    });
+
+    if (!hasOption) {
+        var opt = new Option(text || String(value), value, true, true);
+        el.add(opt);
+    }
+
+    $(el).val(String(value)).trigger('change');
+}
+
+(function () {
+    var input    = document.getElementById('name');
+    var list     = document.getElementById('name_suggestions');
+    
+
+    if (!input || !list) return;
+
+    var searchUrl = "{{ route('hardware.template-asset') }}"; // returns JSON array
+    var detailUrlTemplate = "{{ route('hardware.template-asset.detail', ['asset' => '__ID__']) }}"; // returns JSON detail
+
+    function clearSuggestions() {
+        list.style.display = 'none';
+        list.innerHTML = '';
+    }
+
+    function applyTemplate(assetId) {
+        if (!assetId) return;
+
+        
+
+        var url = detailUrlTemplate.replace('__ID__', assetId);
+
+        fetch(url, {
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        })
+        .then(function (response) {
+            if (!response.ok) throw new Error('Template detail fetch failed');
+            return response.json();
+        })
+        .then(function (data) {
+            // Always set name
+            if (data.name) input.value = data.name;
+
+            // Autofill fields (IDs MUST match your page)
+            setSelect2Value('model_select_id', data.model_id, data.model_name);
+            setSelect2Value('supplier_select', data.supplier_id, data.supplier_name);
+            setSelect2Value('rtd_location_id_location_select', data.rtd_location_id, data.location_name);
+            setSelect2Value('company_select', data.company_id, data.company_name);
+
+            // Status: if your status select doesn't have id="status_select_id",
+            // replace this line with the correct id OR use the class fallback below.
+            setSelect2Value('status_select_id', data.status_id);
+
+            // Class fallback if Snipe-IT uses class="status_id" instead of id:
+            // if (data.status_id !== undefined && data.status_id !== null) {
+            //     $('.status_id').val(String(data.status_id)).trigger('change');
+            // }
+
+            clearSuggestions();
+            input.focus();
+        })
+        .catch(function (e) {
+            console.error(e);
+        });
+    }
+
+    function renderSuggestions(items) {
+        clearSuggestions();
+        if (!items || !items.length) return;
+
+        items.forEach(function (item) {
+            var li = document.createElement('li');
+            li.className = 'list-group-item list-group-item-action';
+            li.style.cursor = 'pointer';
+
+            var label = item.label || (item.name + (item.asset_tag ? ' (' + item.asset_tag + ')' : ''));
+            li.textContent = label;
+
+            li.addEventListener('click', function () {
+                // THIS is the key change: call applyTemplate
+                applyTemplate(item.id);
+            });
+
+            list.appendChild(li);
+        });
+
+        list.style.display = 'block';
+    }
+
+    var typingTimer = null;
+
+    input.addEventListener('input', function () {
+        var q = input.value.trim();
+        clearSuggestions();
+        
+
+        if (q.length < 2) return;
+        if (typingTimer) clearTimeout(typingTimer);
+
+        typingTimer = setTimeout(function () {
+            fetch(searchUrl + '?q=' + encodeURIComponent(q), {
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            })
+            .then(function (response) {
+                if (!response.ok) return [];
+                return response.json();
+            })
+            .then(function (data) {
+                if (!Array.isArray(data)) data = [];
+                renderSuggestions(data);
+            })
+            .catch(function () {
+                clearSuggestions();
+            });
+        }, 250);
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!list.contains(e.target) && e.target !== input) clearSuggestions();
+    });
+
+    input.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') clearSuggestions();
+    });
+})();
+</script>
+
+
+
+            
 @stop

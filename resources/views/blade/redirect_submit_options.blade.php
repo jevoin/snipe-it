@@ -5,20 +5,45 @@
     'disabled_select' => false,
     'options' => [],
     'id' => 'submit_button',
+    'return_to' => null,  {{-- NEW --}}
 ])
+
+@php
+    // Priority (most specific -> least):
+    // 1) explicit prop passed from view
+    // 2) old input (after validation errors)
+    // 3) session stored by controller
+    // 4) HTTP referer / previous URL
+    // 5) index route as last fallback
+    $cancelUrl =
+        $return_to
+        ?? old('return_to')
+        ?? session('return_to')
+        ?? url()->previous()
+        ?? ($index_route ? route($index_route) : null);
+    // avoid looping back to the same page
+    if ($cancelUrl === url()->current() && $index_route) {
+        $cancelUrl = route($index_route);
+    }
+@endphp
+
 
 <div class="box-footer">
     <div class="row">
 
         <div class="col-md-3">
-            <a class="btn btn-link" href="{{ $index_route ? route($index_route) : url()->previous() }}">{{ trans('button.cancel') }}</a>
+            <a class="btn btn-link" href="{{ $cancelUrl }}">{{ trans('button.cancel') }}</a>
         </div>
 
         <div class="col-md-9 text-right">
             <div class="btn-group text-left">
 
                 @if (($options) && (count($options) > 0))
-                <select class="redirect-options form-control select2" data-minimum-results-for-search="Infinity" name="redirect_option" style="min-width: 250px"{{ ($disabled_select ? ' disabled' : '') }}>
+                <select class="redirect-options form-control select2"
+                        data-minimum-results-for-search="Infinity"
+                        name="redirect_option"
+                        style="min-width: 250px"
+                        {{ ($disabled_select ? ' disabled' : '') }}>
                     @foreach ($options as $key => $value)
                         <option value="{{ $key }}"{{ Session::get('redirect_option') == $key ? ' selected' : ''}}>
                             {{ $value }}
@@ -27,13 +52,17 @@
                 </select>
                 @endif
 
-                <button type="submit" id="{{ $id }}" class="btn btn-success pull-right{{ ($disabled_select ? ' disabled' : '') }}" style="margin-left:5px; border-radius: 3px;"{!! ($disabled_select ? ' data-tooltip="true" title="'.trans('admin/hardware/general.edit').'" disabled' : '') !!}>
+                <button type="submit"
+                        id="{{ $id }}"
+                        class="btn btn-success pull-right{{ ($disabled_select ? ' disabled' : '') }}"
+                        style="margin-left:5px; border-radius: 3px;"
+                        {!! ($disabled_select ? ' data-tooltip="true" title="'.trans('admin/hardware/general.edit').'" disabled' : '') !!}>
                     <x-icon type="checkmark" />
                     {{ $button_label }}
                 </button>
 
-            </div><!-- /.btn-group -->
-        </div><!-- /.col-md-9 -->
-    </div><!-- /.row -->
-</div> <!-- /.box-footer -->
+            </div>
+        </div>
+    </div>
+</div>
 <!-- end redirect submit options -->

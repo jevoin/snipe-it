@@ -14,6 +14,32 @@ use Illuminate\Support\Facades\Storage;
 
 class AssetsTransformer
 {
+    // Prevent running transitions multiple times for the same asset in one request
+    protected static array $processedTransitionAssetIds = [];
+
+    protected function runTimeTransitionsIfNeeded(Asset $asset): void
+    {
+        if (!$asset || isset(self::$processedTransitionAssetIds[$asset->id])) {
+            return;
+        }
+        self::$processedTransitionAssetIds[$asset->id] = true;
+
+        try {
+            // 1) auto checkin first
+            $asset->autoCheckinIfDue();
+            $asset->refresh();
+
+            // 2) then auto checkout any due reservation
+            $asset->autoCheckoutActiveReservationIfDue();
+            $asset->refresh();
+        } catch (\Throwable $e) {
+            \Log::error('Asset list transition processing failed', [
+                'asset_id' => $asset->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
     public function transformAssets(Collection $assets, $total)
     {
         $array = [];
@@ -26,6 +52,8 @@ class AssetsTransformer
 
     public function transformAsset(Asset $asset)
     {
+        // Ensure list view triggers time-based transitions too
+        $this->runTimeTransitionsIfNeeded($asset);
         // This uses the getSettings() method so we're pulling from the cache versus querying the settings on single asset
         $setting = Setting::getSettings();
 
@@ -107,7 +135,7 @@ class AssetsTransformer
             'age' => $asset->purchase_date ? $asset->purchase_date->locale(app()->getLocale())->diffForHumans() : '',
             'last_checkout' => Helper::getFormattedDateObject($asset->last_checkout, 'datetime'),
             'last_checkin' => Helper::getFormattedDateObject($asset->last_checkin, 'datetime'),
-            'expected_checkin' => Helper::getFormattedDateObject($asset->expected_checkin, 'date'),
+            'expected_checkin' => Helper::getFormattedDateObject($asset->expected_checkin, 'datetime'),
             'purchase_cost' => Helper::formatCurrencyOutput($asset->purchase_cost),
             'checkin_counter' => (int) $asset->checkin_counter,
             'checkout_counter' => (int) $asset->checkout_counter,
@@ -162,11 +190,14 @@ class AssetsTransformer
         }
 
         $permissions_array['available_actions'] = [
-            'checkout'      => ($asset->deleted_at=='' && Gate::allows('checkout', Asset::class)) ? true : false,
-            'checkin'       => ($asset->deleted_at=='' && Gate::allows('checkin', Asset::class)) ? true : false,
+            //'checkout'      => ($asset->deleted_at=='' && Gate::allows('checkout', Asset::class)) ? true : false,
+            //'checkin'       => ($asset->deleted_at=='' && Gate::allows('checkin', Asset::class)) ? true : false,
+            'checkout'      => ($asset->deleted_at=='' && Gate::allows('checkout', $asset)) ? true : false,
+            'checkin'       => ($asset->deleted_at=='' && Gate::allows('checkin', $asset)) ? true : false,
             'clone'         => Gate::allows('create', Asset::class) ? true : false,
             'restore'       => ($asset->deleted_at!='' && Gate::allows('create', Asset::class)) ? true : false,
-            'update'        => ($asset->deleted_at=='' && Gate::allows('update', Asset::class)) ? true : false,
+            //'update'        => ($asset->deleted_at=='' && Gate::allows('update', Asset::class)) ? true : false,
+            'update'        => ($asset->deleted_at=='' && Gate::allows('update', $asset)) ? true : false,
             'audit'        => Gate::allows('audit', Asset::class) ? true : false,
             'delete'        => ($asset->deleted_at=='' && $asset->assigned_to =='' && Gate::allows('delete', Asset::class) && ($asset->deleted_at == '')) ? true : false,
         ];      
@@ -193,6 +224,59 @@ class AssetsTransformer
             }
 
         }
+
+        // --- Reservation icon & actions for list view ---
+
+        $currentUser = auth()->user();
+        $userId      = $currentUser ? $currentUser->id : null;
+
+        // Icon: show if any active reservation exists
+        $hasReservations = $asset->activeReservations()->count() > 0;
+
+        $array['reservation_icon'] = $hasReservations
+            ? '<i class="fa fa-calendar text-warning" title="Has active reservations"></i>'
+            : '';
+
+        // Actions column HTML:
+        $reserveHtml = '';
+        $cancelHtml  = '';
+        $manageHtml  = '';
+
+        // Reserve button (same rule as in view.blade)
+        if (
+            ($asset->assetstatus) &&
+            ($asset->assetstatus->deployable == '1') &&
+            ($asset->deleted_at == null)
+        ) {
+            $reserveUrl  = route('hardware.reserve.create', $asset->id) . '?reserve=1';
+            $reserveHtml = '<a href="'.$reserveUrl.'" class="btn btn-xs btn-warning">Reserve</a>';
+        }
+
+        // Cancel / Manage based on user type
+        if ($currentUser) {
+
+            // User's own reservation, if any
+            $userReservation = $userId ? $asset->activeReservationForUser($userId) : null;
+
+            // Is superuser?
+            $isSuper = method_exists($currentUser, 'isSuperUser') && $currentUser->isSuperUser();
+
+            if ($userReservation && ! $isSuper) {
+                // Normal user: cancel own reservation
+                $cancelUrl = route('hardware.reserve.destroy', [$asset->id, $userReservation->id]);
+                $cancelHtml = '<form method="POST" action="'.$cancelUrl.'" style="display:inline;">'
+                    .csrf_field()
+                    .method_field('DELETE')
+                    .'<button type="submit" class="btn btn-xs btn-default">Cancel</button>'
+                    .'</form>';
+            } elseif ($isSuper && $hasReservations) {
+                // Superuser: one "Manage" button
+                $manageUrl  = route('hardware.reserve.manage', $asset->id);
+                $manageHtml = '<a href="'.$manageUrl.'" class="btn btn-xs btn-default">Manage</a>';
+            }
+        }
+
+        $array['reservation_actions'] = trim($reserveHtml.' '.$cancelHtml.' '.$manageHtml);
         
         $array += $permissions_array;
 
@@ -230,6 +314,8 @@ class AssetsTransformer
 
     public function transformRequestedAssets(Collection $assets, $total)
     {
+        // Ensure list view triggers time-based transitions too
+        $this->runTimeTransitionsIfNeeded($asset);
         $array = [];
         foreach ($assets as $asset) {
             $array[] = self::transformRequestedAsset($asset);

@@ -160,6 +160,8 @@
                             {{ trans('general.files') }}
                             </span>
                             {!! ($asset->uploads->count() > 0 ) ? '<span class="badge badge-secondary">'.number_format($asset->uploads->count()).'</span>' : '' !!}
+
+
                         </a>
                     </li>
 
@@ -178,7 +180,7 @@
                     @endcan
 
 
-                    @can('update', \App\Models\Asset::class)
+                    @can('uploadFiles', \App\Models\Asset::class)
                         <li class="pull-right">
                             <a href="#" data-toggle="modal" data-target="#uploadFileModal">
                                 <span class="hidden-lg hidden-xl hidden-md">
@@ -218,7 +220,7 @@
                                 @if ($asset->deleted_at=='')
                                     @can('update', $asset)
                                         <div class="col-md-12 hidden-print" style="padding-top: 5px;">
-                                            <a href="{{ route('hardware.edit', $asset) }}" class="btn btn-sm btn-warning btn-social btn-block hidden-print">
+                                            <a href="{{ route('hardware.edit', [$asset, 'return_to' => url()->full()]) }}" class="btn btn-sm btn-warning btn-social btn-block hidden-print">
                                                 <x-icon type="edit" />
                                                 {{ trans('admin/hardware/general.edit') }}
                                             </a>
@@ -231,7 +233,7 @@
                                         @can('checkin', $asset)
                                             <div class="col-md-12 hidden-print" style="padding-top: 5px;">
                                                     <span class="tooltip-wrapper"{!! (!$asset->model ? ' data-tooltip="true" title="'.trans('admin/hardware/general.model_invalid_fix').'"' : '') !!}>
-                                                        <a role="button" href="{{ route('hardware.checkin.create', $asset->id) }}" class="btn btn-sm btn-primary bg-purple btn-social btn-block hidden-print{{ (!$asset->model ? ' disabled' : '') }}">
+                                                        <a role="button" href="{{ route('hardware.checkin.create', ['asset' => $asset->id, 'return_to' => url()->full()]) }}" class="btn btn-sm btn-primary bg-purple btn-social btn-block hidden-print{{ (!$asset->model ? ' disabled' : '') }}">
                                                             <x-icon type="checkin" />
                                                             {{ trans('admin/hardware/general.checkin') }}
                                                         </a>
@@ -242,7 +244,7 @@
                                         @can('checkout', $asset)
                                             <div class="col-md-12 hidden-print" style="padding-top: 5px;">
                                                     <span class="tooltip-wrapper"{!! (!$asset->model ? ' data-tooltip="true" title="'.trans('admin/hardware/general.model_invalid_fix').'"' : '') !!}>
-                                                        <a href="{{ route('hardware.checkout.create', $asset->id)  }}" class="btn btn-sm bg-maroon btn-social btn-block hidden-print{{ (!$asset->model ? ' disabled' : '') }}">
+                                                        <a href="{{ route('hardware.checkout.create',['asset' => $asset->id, 'return_to' => url()->full()])  }}" class="btn btn-sm bg-maroon btn-social btn-block hidden-print{{ (!$asset->model ? ' disabled' : '') }}">
                                                              <x-icon type="checkout" />
                                                             {{ trans('admin/hardware/general.checkout') }}
                                                     </a>
@@ -251,6 +253,89 @@
                                         @endcan
                                     @endif
                                 @endif
+
+                                {{-- Reservation actions --}}
+                                @php
+                                    $currentUser = auth()->user();
+                                    $userId = $currentUser ? $currentUser->id : null;
+                                    $userReservation = $userId ? $asset->activeReservationForUser($userId) : null;
+                                @endphp
+
+                                @if (($asset->assetstatus) && ($asset->assetstatus->deployable=='1') && ($asset->deleted_at==''))
+                                    {{-- Reserve: reuse checkout form in reservation mode --}}
+                                    
+                                    <a href="{{ route('hardware.reserve.create', ['asset' => $asset->id, 'reserve' => 1, 'return_to' => url()->full()]) }}"
+                                    class="btn btn-sm btn-warning btn-social btn-block hidden-print{{ ((!$asset->model) ? ' disabled' : '') }}">
+                                        <i class="fa fa-calendar-plus-o"></i>
+                                        Reserve
+                                    </a>
+                                    
+                                @endif
+
+                                
+                                {{-- Reservation management / cancel buttons --}}
+                                @php
+                                    $currentUser = auth()->user();
+                                    $userId = $currentUser?->id;
+
+                                    $isSuper = $currentUser && method_exists($currentUser, 'isSuperUser') && $currentUser->isSuperUser();
+
+                                    // Your existing helper (returns ONE active reservation for this user+asset)
+                                    $userReservation = $userId ? $asset->activeReservationForUser($userId) : null;
+
+                                    // NEW: count how many active reservations THIS user has for THIS asset
+                                    $myActiveReservationCount = $userId
+                                        ? \App\Models\AssetReservation::where('asset_id', $asset->id)
+                                            ->where('status', 'active')
+                                            ->where('user_id', $userId)
+                                            ->count()
+                                        : 0;
+
+                                    // Superuser sees manage button if any reservations exist at all
+                                    $activeReservationsCount = $asset->activeReservations()->count();
+
+                                    // Use previous setup return_to
+                                    $returnTo = old('return_to', session('return_to') ?? url()->full());
+                                @endphp
+
+                                @if ($isSuper)
+                                    @if ($activeReservationsCount > 0)
+                                        <a href="{{ route('hardware.reserve.manage', ['asset' => $asset->id, 'return_to' => $returnTo]) }}"
+                                        class="btn btn-sm btn-default btn-social btn-block hidden-print"
+                                        style="margin-top: 5px;">
+                                            <i class="fa fa-calendar-times-o"></i>
+                                            Manage reservations
+                                        </a>
+                                    @endif
+
+                                @else
+                                    {{-- Normal user: if they have 2+ reservations, show Manage --}}
+                                    @if ($myActiveReservationCount >= 2)
+                                        <a href="{{ route('hardware.reserve.manage', ['asset' => $asset->id, 'return_to' => $returnTo]) }}"
+                                        class="btn btn-sm btn-default btn-social btn-block hidden-print"
+                                        style="margin-top: 5px;">
+                                            <i class="fa fa-calendar-times-o"></i>
+                                            Manage my reservations
+                                        </a>
+
+                                    {{-- Normal user: if they have exactly 1 reservation, keep single “cancel my reservation” button --}}
+                                    @elseif ($userReservation)
+                                        <form method="POST"
+                                            action="{{ route('hardware.reserve.destroy', [$asset->id, $userReservation->id]) }}"
+                                            style="margin-top: 5px;">
+                                            @csrf
+                                            @method('DELETE')
+                                            <input type="hidden" name="return_to" value="{{ $returnTo }}">
+                                            <button type="submit" class="btn btn-sm btn-default btn-social btn-block hidden-print">
+                                                <i class="fa fa-times"></i>
+                                                Cancel my reservation
+                                            </button>
+                                        </form>
+                                    @endif
+                                @endif
+
+
+
 
                                         <!-- Add notes -->
                                         @can('update', \App\Models\Asset::class)
@@ -403,12 +488,12 @@
                                             @endif
                                             <li>
                                                 <x-icon type="calendar" class="fa-fw" />
-                                                {{ trans('admin/hardware/form.checkout_date') }}: {{ Helper::getFormattedDateObject($asset->last_checkout, 'date', false) }}
+                                                {{ trans('admin/hardware/form.checkout_date') }}: {{ Helper::getFormattedDateObject($asset->last_checkout, 'datetime', false) }}
                                             </li>
-                                            @if (isset($asset->expected_checkin))
+                                            @if ($asset->expected_checkin_ui)
                                                 <li>
                                                     <x-icon type="calendar" class="fa-fw" />
-                                                    {{ trans('general.expected_checkin') }}: {{ Helper::getFormattedDateObject($asset->expected_checkin, 'date', false) }}
+                                                    {{ trans('general.expected_checkin') }}: {{ Helper::getFormattedDateObject($asset->expected_checkin_ui, 'datetime', false) }}
                                                 </li>
                                             @endif
                                         </ul>
@@ -489,6 +574,35 @@
                                             </div>
                                         </div>
                                     @endif
+
+                                    {{-- Reservation status display --}}
+                                    @php
+                                        $activeReservations = $asset->activeReservations()->with('user')->get();
+                                    @endphp
+
+                                    @if ($activeReservations->count() > 0)
+                                        <div style="margin-top: 5px;">
+                                            {{-- Yellow "Reserved" badge --}}
+                                            <span class="label label-warning">
+                                                RESERVED
+                                            </span>
+
+                                            {{-- List reservations with user and date range --}}
+                                            <ul style="margin-top: 5px; padding-left: 18px;">
+                                                @foreach($activeReservations as $res)
+                                                    <li>
+                                                        {{ optional($res->user)->username
+                                                            ?? optional($res->user)->email
+                                                            ?? 'User #'.$res->user_id }}:
+                                                        {{ Helper::getFormattedDateObject($res->reserved_from, 'datetime', false) }}
+                                                        –
+                                                        {{ Helper::getFormattedDateObject($res->reserved_until_ui, 'datetime', false) }}
+                                                    </li>
+                                                @endforeach
+                                            </ul>
+                                        </div>
+                                    @endif
+
 
 
                                     @if ($asset->company)
@@ -1092,7 +1206,7 @@
                                             </div>
                                         @endif
 
-                                        @if ($asset->expected_checkin!='')
+                                        @if ($asset->expected_checkin_ui)
                                             <div class="row">
                                                 <div class="col-md-3">
                                                     <strong>
@@ -1100,7 +1214,7 @@
                                                     </strong>
                                                 </div>
                                                 <div class="col-md-9">
-                                                    {{ Helper::getFormattedDateObject($asset->expected_checkin, 'date', false) }}
+                                                    {{ Helper::getFormattedDateObject($asset->expected_checkin_ui, 'datetime', false) }}
                                                 </div>
                                             </div>
                                         @endif
@@ -1408,13 +1522,17 @@
                             </div> <!-- /.row -->
                         </div> <!-- /.tab-pane history -->
 
-                        <div class="tab-pane fade" id="files">
-                            <div class="row{{ ($asset->uploads->count() > 0 ) ? '' : ' hidden-print' }}">
-                                <div class="col-md-12">
-                                    <x-filestable object_type="assets" :object="$asset" />
-                                </div> <!-- /.col-md-12 -->
-                            </div> <!-- /.row -->
-                        </div> <!-- /.tab-pane files -->
+                        
+
+    <div class="tab-pane fade" id="files">
+    <div class="row{{ ($asset->uploads->count() > 0 ) ? '' : ' hidden-print' }}>
+        <div class="col-md-12">
+            <x-filestable object_type="assets" :object="$asset" />
+        </div> <!-- /.col-md-12 -->
+    </div> <!-- /.row -->
+</div> <!-- /.tab-pane files -->
+
+
 
                         @if ($asset->model)
                             @can('view', $asset->model)
@@ -1431,7 +1549,7 @@
             </div><!-- nav-tabs-custom -->
         </div>
 
-        @can('update', \App\Models\Asset::class)
+        @can('uploadFiles', \App\Models\Asset::class)
             @include ('modals.upload-file', ['item_type' => 'asset', 'item_id' => $asset->id])
         @endcan
     @stop

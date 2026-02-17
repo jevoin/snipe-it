@@ -41,6 +41,9 @@
                                         @endif
                                         {{csrf_field()}}
 
+                                        <input type="hidden" name="return_to" value="{{ old('return_to', request('return_to') ?? ($return_to ?? session('return_to'))) }}">
+
+                                        
                                         @if ($asset->company)
                                             <!-- accessory name -->
                                             <div class="form-group">
@@ -88,54 +91,101 @@
                                         </div>
 
                                         <!-- Asset Name -->
-                                        <div class="form-group {{ $errors->has('name') ? 'error' : '' }}">
-                                            <label for="name" class="col-sm-3 control-label">
-                                                {{ trans('general.name') }}
-                                            </label>
-                                            <div class="col-md-8">
-                                                <input class="form-control" type="text" name="name" aria-label="name"
-                                                       id="name" value="{{ old('name', $asset->name) }}"/>
-                                                {!! $errors->first('name', '<span class="alert-msg" aria-hidden="true"><i class="fas fa-times" aria-hidden="true"></i> :message</span>') !!}
+                                        @can('update', $asset)
+                                            <!-- Asset Name (editable) -->
+                                            <div class="form-group {{ $errors->has('name') ? 'error' : '' }}">
+                                                <label for="name" class="col-sm-3 control-label">
+                                                    {{ trans('general.name') }}
+                                                </label>
+                                                <div class="col-md-8">
+                                                    <input class="form-control"
+                                                        type="text"
+                                                        name="name"
+                                                        aria-label="name"
+                                                        id="name"
+                                                        value="{{ old('name', $asset->name) }}"/>
+                                                    {!! $errors->first('name', '<span class="alert-msg" aria-hidden="true"><i class="fas fa-times" aria-hidden="true"></i> :message</span>') !!}
+                                                </div>
                                             </div>
-                                        </div>
+                                        @else
+                                            <!-- Asset Name (read-only, but still POST the original value) -->
+                                            <div class="form-group">
+                                                <label for="name" class="col-sm-3 control-label">
+                                                    {{ trans('general.name') }}
+                                                </label>
+                                                <div class="col-md-8">
+                                                    <p class="form-control-static">
+                                                        {{ $asset->name }}
+                                                    </p>
+
+                                                    {{-- Hidden input ensures name is always submitted correctly --}}
+                                                    <input type="hidden" name="name" value="{{ $asset->name }}">
+                                                </div>
+                                            </div>
+                                        @endcan
 
                                         <!-- Status -->
-                                        <div class="form-group {{ $errors->has('status_id') ? 'error' : '' }}">
-                                            <label for="status_id" class="col-sm-3 control-label">
-                                                {{ trans('admin/hardware/form.status') }}
-                                            </label>
-                                            <div class="col-md-8 required">
-                                                <x-input.select
-                                                    name="status_id"
-                                                    id="modal-statuslabel_types"
-                                                    :options="$statusLabel_list"
-                                                    style="width: 100%"
-                                                    aria-label="status_id"
-                                                />
-                                                {!! $errors->first('status_id', '<span class="alert-msg" aria-hidden="true"><i class="fas fa-times" aria-hidden="true"></i> :message</span>') !!}
-                                            </div>
-                                        </div>
-
-                                        <x-input.location-select
-                                            :label="trans('general.location')"
-                                            name="location_id"
-                                            :help_text="($asset->defaultLoc) ? trans('general.checkin_to_diff_location', ['default_location' => $asset->defaultLoc->name]) : null"
-                                            :selected="old('location_id')"
-                                        />
-
-                                        <!-- Update actual location  -->
-                                        <div class="form-group">
-                                            <div class="col-md-9 col-md-offset-3">
-                                                <label class="form-control">
-                                                    <input name="update_default_location" type="radio" value="1" checked="checked" aria-label="update_default_location" />
-                                                    {{ trans('admin/hardware/form.asset_location') }}
+                                        @can('update', $asset)
+                                            <!-- Status -->
+                                            <div class="form-group {{ $errors->has('status_id') ? 'error' : '' }}">
+                                                <label for="status_id" class="col-sm-3 control-label">
+                                                    {{ trans('admin/hardware/form.status') }}
                                                 </label>
-                                                <label class="form-control">
-                                                    <input name="update_default_location" type="radio" value="0" aria-label="update_default_location" />
-                                                    {{ trans('admin/hardware/form.asset_location_update_default_current') }}
-                                                </label>
+                                                <div class="col-md-8 required">
+                                                    <x-input.select
+                                                        name="status_id"
+                                                        id="modal-statuslabel_types"
+                                                        :options="$statusLabel_list"
+                                                        style="width: 100%"
+                                                        aria-label="status_id"
+                                                    />
+                                                    {!! $errors->first('status_id', '<span class="alert-msg" aria-hidden="true"><i class="fas fa-times" aria-hidden="true"></i> :message</span>') !!}
+                                                </div>
                                             </div>
-                                        </div> <!--/form-group-->
+                                        @endcan
+
+                                        @can('update', $asset)
+                                            {{-- Editable location + location update options --}}
+                                            <x-input.location-select
+                                                :label="trans('general.location')"
+                                                name="location_id"
+                                                :help_text="($asset->defaultLoc) ? trans('general.checkin_to_diff_location', ['default_location' => $asset->defaultLoc->name]) : null"
+                                                :selected="old('location_id')"
+                                            />
+
+                                            <!-- Update actual location  -->
+                                            <div class="form-group">
+                                                <div class="col-md-9 col-md-offset-3">
+                                                    <label class="form-control">
+                                                        <input name="update_default_location" type="radio" value="1" checked="checked" aria-label="update_default_location" />
+                                                        {{ trans('admin/hardware/form.asset_location') }}
+                                                    </label>
+                                                    <label class="form-control">
+                                                        <input name="update_default_location" type="radio" value="0" aria-label="update_default_location" />
+                                                        {{ trans('admin/hardware/form.asset_location_update_default_current') }}
+                                                    </label>
+                                                </div>
+                                            </div> <!--/form-group-->
+                                        @else
+                                            {{-- Read-only location --}}
+                                            <div class="form-group">
+                                                <label class="col-sm-3 control-label">
+                                                    {{ trans('general.location') }}
+                                                </label>
+                                                <div class="col-md-8">
+                                                    <p class="form-control-static">
+                                                        @if ($asset->location)
+                                                            {{ $asset->location->name }}
+                                                        @elseif ($asset->defaultLoc)
+                                                            {{ $asset->defaultLoc->name }}
+                                                        @else
+                                                            {{ trans('general.unknown') }}
+                                                        @endif
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        @endcan
+                                            <!--/form-group-->
 
                                         <!-- Checkout/Checkin Date -->
                                         <div class="form-group{{ $errors->has('checkin_at') ? ' has-error' : '' }}">
@@ -184,15 +234,17 @@
                 </div> <!--/.box-body-->
 
                 <x-redirect_submit_options
-                        index_route="hardware.index"
-                        :button_label="trans('general.checkin')"
-                        :disabled_select="!$asset->model"
-                        :options="[
-                                'index' => trans('admin/hardware/form.redirect_to_all', ['type' => trans('general.assets')]),
-                                'item' => trans('admin/hardware/form.redirect_to_type', ['type' => trans('general.asset')]),
-                                'target' => $target_option,
-                               ]"
+                    index_route="hardware.index"
+                    :return_to="old('return_to', request('return_to') ?? ($return_to ?? session('return_to')))"
+                    :button_label="trans('general.checkin')"
+                    :disabled_select="!$asset->model"
+                    :options="[
+                        'index' => trans('admin/hardware/form.redirect_to_all', ['type' => trans('general.assets')]),
+                        'item' => trans('admin/hardware/form.redirect_to_type', ['type' => trans('general.asset')]),
+                        'target' => $target_option,
+                    ]"
                 />
+
                 </form>
 
             </div>

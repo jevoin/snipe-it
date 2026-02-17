@@ -9,6 +9,8 @@ use App\Models\Setting;
 use Tabuna\Breadcrumbs\Trail;
 use Illuminate\Support\Facades\Route;
 use App\Models\Asset;
+use App\Http\Controllers\Assets\AssetReservationController;
+
 
 /*
 |--------------------------------------------------------------------------
@@ -47,6 +49,15 @@ Route::group(
                 ->push(trans('admin/hardware/general.requested'), route('assets.requested'))
             );
 
+	// Template search for hardware autofill (used by name-autocomplete)
+    Route::get('template-asset', [AssetsController::class, 'templateAsset'])
+	    ->name('hardware.template-asset');
+
+	Route::get('template-search', [AssetsController::class, 'templateSearch'])
+        ->name('hardware.template-search');
+
+    Route::get('template-asset/{asset}', [AssetsController::class, 'templateAssetDetail'])
+        ->name('hardware.template-asset.detail');
         Route::get('audit/due', [AssetsController::class, 'dueForAudit'])
             ->name('assets.audit.due')
             ->breadcrumbs(fn (Trail $trail) =>
@@ -110,6 +121,21 @@ Route::group(
         Route::post('{assetId}/checkout',
             [AssetCheckoutController::class, 'store']
         )->name('hardware.checkout.store');
+
+        // Reserve = use checkout page, but in reservation mode
+        Route::get('{asset}/reserve', [AssetCheckoutController::class, 'create'])
+            ->name('hardware.reserve.create');
+
+        Route::post('{assetId}/reserve', [AssetCheckoutController::class, 'store'])
+            ->name('hardware.reserve.store');
+
+            // Cancel reservation
+        Route::delete('{asset}/reservations/{reservation}', [AssetReservationController::class, 'destroy'])
+            ->name('hardware.reserve.destroy');
+
+        // Show reservation management page for an asset (superuser only)
+        Route::get('hardware/{asset}/reservations/manage', [AssetReservationController::class, 'manage'])
+            ->name('hardware.reserve.manage');
 
         Route::get('{asset}/checkin/{backto?}',
             [AssetCheckinController::class, 'create']

@@ -31,6 +31,8 @@ use App\Livewire\Importer;
 use App\Models\ReportTemplate;
 use Illuminate\Support\Facades\Route;
 use Tabuna\Breadcrumbs\Trail;
+use App\Http\Controllers\Assets\AssetsController;
+
 
 Route::group(['middleware' => 'auth'], function () {
     /*
@@ -39,6 +41,8 @@ Route::group(['middleware' => 'auth'], function () {
     Route::resource('companies', CompaniesController::class, [
         'parameters' => ['company' => 'company_id'],
     ]);
+
+    
 
     /*
     * Categories
@@ -461,7 +465,13 @@ Route::group(['prefix' => 'account', 'middleware' => ['auth']], function () {
 });
 
 Route::group(['middleware' => ['auth']], function () {
-    Route::post('notes', [NotesController::class, 'store'])->name('notes.store');
+	Route::post('notes', [NotesController::class, 'store'])->name('notes.store');
+	// Template search for hardware autofill (used by name-autocomplete)
+    Route::get('hardware/template-asset', [AssetsController::class, 'templateAsset'])
+	    ->name('hardware.template-asset');
+
+	Route::get('hardware/template-search', [AssetsController::class, 'templateSearch'])
+        ->name('hardware.template-search');
 });
 
 Route::group(['prefix' => 'reports', 'middleware' => ['auth']], function () {

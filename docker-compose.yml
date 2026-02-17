@@ -6,7 +6,9 @@ volumes:
 
 services:
   app:
-    image: snipe/snipe-it:${APP_VERSION:-latest}
+    build:
+      context: .
+    container_name: snipe-it-app
     restart: unless-stopped
     volumes:
       - storage:/var/lib/snipeit
@@ -15,9 +17,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
-        restart: true
     env_file:
       - .env
+    
 
   db:
     image: mariadb:11.4.7
